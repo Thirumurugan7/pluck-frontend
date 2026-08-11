@@ -104,13 +104,35 @@ public struct KarplusStrongVoice: Sendable {
     /// Renders `count` samples, adding into `destination` at `offset`.
     ///
     /// Additive so that overlapping strings mix without an intermediate buffer.
-    public mutating func render(into destination: inout [Float], offset: Int, count: Int) {
+    ///
+    /// `fadeOutOverLast` ramps the final samples of the span to silence. It is
+    /// how a string is stopped when the pick strikes it again: cutting a
+    /// ringing string dead would leave a step in the waveform and click.
+    public mutating func render(
+        into destination: inout [Float],
+        offset: Int,
+        count: Int,
+        fadeOutOverLast fadeSamples: Int = 0
+    ) {
         guard offset < destination.count else { return }
         let end = min(offset + count, destination.count)
+        guard end > offset else { return }
+
+        let span = end - offset
+        let fade = min(max(0, fadeSamples), span)
+        let fadeStart = span - fade
+
         var index = offset
+        var position = 0
         while index < end, remainingSamples > 0 {
-            destination[index] += nextSample()
+            var sample = nextSample()
+            if fade > 0, position >= fadeStart {
+                let progress = Float(position - fadeStart) / Float(fade)
+                sample *= 1 - progress
+            }
+            destination[index] += sample
             index += 1
+            position += 1
         }
     }
 }

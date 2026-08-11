@@ -76,8 +76,8 @@ struct TimelineRendererTests {
             fixtureSong(),
             options: .init(countInBars: 1)
         )
-        let silent = TimelineRenderer.render(timeline, options: .init(includeClick: false))
-        let clicked = TimelineRenderer.render(timeline, options: .init(includeClick: true))
+        let silent = TimelineRenderer.render(timeline, options: .init(clickMode: .off))
+        let clicked = TimelineRenderer.render(timeline, options: .init(clickMode: .countIn))
 
         // The count-in occupies the first two seconds.
         let quietEnergy = SignalAnalysis.rms(
@@ -94,7 +94,7 @@ struct TimelineRendererTests {
     @Test("The click lands on beats, not between them")
     func clickTiming() {
         let timeline = TimelineCompiler.compile(fixtureSong(patternID: nil))
-        let audio = TimelineRenderer.render(timeline, options: .init(includeClick: true))
+        let audio = TimelineRenderer.render(timeline, options: .init(clickMode: .everyBeat))
 
         for beat in 0..<8 {
             let onBeat = SignalAnalysis.rms(
@@ -171,6 +171,87 @@ struct TimelineRendererTests {
         let first = Array(audio[Int(0.0 * sampleRate)..<Int(0.2 * sampleRate)])
         let second = Array(audio[Int(0.5 * sampleRate)..<Int(0.7 * sampleRate)])
         #expect(first != second, "a real hand never repeats a strum exactly")
+    }
+
+    @Test("Restriking a string replaces its note instead of stacking another")
+    func voiceStealingBoundsTheMix() {
+        // One strum on its own, versus a dense passage of them. A guitar has
+        // six strings, so a busy bar can only ever be a few strings louder than
+        // a single strum. Without voice stealing the mix accumulates every note
+        // ever played and this ratio explodes.
+        let single = Song(
+            id: "one",
+            title: "One",
+            artist: "Test",
+            tempo: 120,
+            sections: [
+                Section(
+                    name: "S",
+                    kind: .verse,
+                    bars: [.whole(chord("C"), beats: 4)],
+                    strummingPatternID: "single"
+                )
+            ]
+        )
+        let onePattern = StrummingPattern(id: "single", name: "One", notation: "D-------")!
+        let onceAudio = TimelineRenderer.render(
+            TimelineCompiler.compile(single, patterns: ["single": onePattern]),
+            options: .init(normalize: false)
+        )
+
+        let dense = Song(
+            id: "many",
+            title: "Many",
+            artist: "Test",
+            tempo: 160,
+            sections: [
+                Section(
+                    name: "S",
+                    kind: .verse,
+                    bars: Array(repeating: Bar.whole(chord("C"), beats: 4), count: 8),
+                    strummingPatternID: "sixteen-pop"
+                )
+            ]
+        )
+        let denseAudio = TimelineRenderer.render(
+            TimelineCompiler.compile(dense),
+            options: .init(normalize: false)
+        )
+
+        let ratio = SignalAnalysis.peak(denseAudio) / SignalAnalysis.peak(onceAudio)
+        #expect(
+            ratio < 3.0,
+            "dense strumming peaked \(ratio)x a single strum — strings are stacking rather than being restruck"
+        )
+    }
+
+    @Test("A dense passage stays a usable level after normalisation")
+    func denseMixIsNotCrushed() {
+        let dense = Song(
+            id: "dense",
+            title: "Dense",
+            artist: "Test",
+            tempo: 96,
+            sections: [
+                Section(
+                    name: "S",
+                    kind: .verse,
+                    bars: [
+                        .whole(chord("C"), beats: 4),
+                        .whole(chord("G"), beats: 4),
+                        .whole(chord("Am"), beats: 4),
+                        .whole(chord("F"), beats: 4),
+                    ],
+                    strummingPatternID: "old-faithful"
+                )
+            ]
+        )
+        let audio = TimelineRenderer.render(TimelineCompiler.compile(dense))
+
+        // Averaged over the performance, not just at peaks — this is what
+        // "quiet mud" would fail.
+        let level = SignalAnalysis.rms(audio, atTime: 0.5, windowSeconds: 8.0, sampleRate: sampleRate)
+        #expect(level > 0.03, "mix averages \(level) RMS, which will sound weak")
     }
 
     @Test("A tempo-scaled render stretches in time")

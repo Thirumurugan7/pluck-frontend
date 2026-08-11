@@ -45,7 +45,7 @@ let song = Song(
 let timeline = TimelineCompiler.compile(song, options: .init(countInBars: 1))
 let audio = TimelineRenderer.render(
     timeline,
-    options: .init(includeClick: true, tailSeconds: 3.0)
+    options: .init(clickMode: .countIn, tailSeconds: 3.0)
 )
 
 let url = URL(fileURLWithPath: outputPath)

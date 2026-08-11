@@ -52,7 +52,12 @@ public struct StrumSynth: Sendable {
     }
 
     /// One string sounding at an offset from the start of the strum.
+    ///
+    /// `stringIndex` identifies which physical string this is, so a renderer
+    /// can stop whatever that string was already ringing. A guitar has six
+    /// strings, not an unbounded pool of voices.
     public struct ScheduledVoice: Sendable {
+        public let stringIndex: Int
         public let sampleOffset: Int
         public var voice: KarplusStrongVoice
     }
@@ -93,6 +98,7 @@ public struct StrumSynth: Sendable {
 
         return sounding.enumerated().map { order, string in
             ScheduledVoice(
+                stringIndex: string.stringIndex,
                 sampleOffset: Int(Double(order) * stagger * settings.sampleRate),
                 voice: KarplusStrongVoice(
                     frequency: frequency(forMIDINote: string.midi),

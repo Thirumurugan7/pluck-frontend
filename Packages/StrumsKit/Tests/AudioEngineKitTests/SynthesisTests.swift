@@ -112,6 +112,24 @@ struct KarplusStrongTests {
         #expect(abs(SignalAnalysis.cents(a, b)) < 12)
     }
 
+    @Test("A fade-out ramps a ringing string to silence rather than cutting it")
+    func fadeOutRamp() {
+        // How a string is stopped when the pick strikes it again. Ending a
+        // ringing string abruptly leaves a step in the waveform, which clicks.
+        var voice = KarplusStrongVoice(frequency: 196, sampleRate: sampleRate)
+        var buffer = [Float](repeating: 0, count: 8_000)
+        let fade = 400
+        voice.render(into: &buffer, offset: 0, count: 4_000, fadeOutOverLast: fade)
+
+        let beforeFade = SignalAnalysis.rms(buffer[(4_000 - fade - 400)..<(4_000 - fade)])
+        let lastSamples = SignalAnalysis.rms(buffer[(4_000 - 20)..<4_000])
+
+        #expect(beforeFade > 0.005, "the string should still be ringing before the fade")
+        #expect(lastSamples < beforeFade * 0.15, "the fade should have brought it near silence")
+        #expect(abs(buffer[3_999]) < 0.01, "the final sample should sit close to zero")
+        #expect(buffer[4_000...].allSatisfy { $0 == 0 }, "nothing may be written past the span")
+    }
+
     @Test("A quieter string produces a quieter signal")
     func amplitudeScales() {
         let loud = renderVoice(
