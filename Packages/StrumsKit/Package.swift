@@ -7,6 +7,7 @@ let package = Package(
     products: [
         .library(name: "ChordKit", targets: ["ChordKit"]),
         .library(name: "SongKit", targets: ["SongKit"]),
+        .library(name: "AudioEngineKit", targets: ["AudioEngineKit"]),
     ],
     targets: [
         // Chord vocabulary: notes, voicings, fingerings, diagram geometry.
@@ -18,10 +19,17 @@ let package = Package(
         .target(name: "SongKit", dependencies: ["ChordKit"]),
         .testTarget(name: "SongKitTests", dependencies: ["SongKit"]),
 
+        // Karplus-Strong string synthesis and offline timeline rendering.
+        .target(name: "AudioEngineKit", dependencies: ["SongKit", "ChordKit"]),
+        .testTarget(name: "AudioEngineKitTests", dependencies: ["AudioEngineKit"]),
+
+        // Renders a demo chart to a WAV, so tone changes can be judged by ear
+        // without building and launching the app.
+        .executableTarget(name: "StrumsBounce", dependencies: ["AudioEngineKit", "SongKit", "ChordKit"]),
+
         // Modules are declared here as they land, so the package always builds:
-        //   AudioEngineKit — Karplus-Strong synthesis, sample-accurate transport
-        //   ListenKit      — pitch detection, onset detection, strum scoring
-        //   ProgressKit    — sessions, streaks, badges
+        //   ListenKit   — pitch detection, onset detection, strum scoring
+        //   ProgressKit — sessions, streaks, badges
     ],
     swiftLanguageModes: [.v6]
 )
