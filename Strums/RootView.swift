@@ -13,14 +13,14 @@ struct RootView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Chart") {
-                    ForEach(Array(timeline.chordChanges.enumerated()), id: \.offset) { _, change in
-                        HStack {
-                            Text(change.sounding.name())
-                                .font(.headline.monospaced())
-                            Spacer()
-                            Text(String(format: "%.2fs", change.time))
-                                .font(.caption.monospaced())
+                Section("Songs") {
+                    NavigationLink {
+                        PlayerView(song: DemoContent.song)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(DemoContent.song.title).font(.headline)
+                            Text("\(DemoContent.song.artist) · \(Int(DemoContent.song.tempo)) BPM")
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -35,7 +35,7 @@ struct RootView: View {
                     )
                 }
             }
-            .navigationTitle(DemoContent.song.title)
+            .navigationTitle("Strums")
         }
     }
 }
