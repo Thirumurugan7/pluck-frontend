@@ -2,3 +2,6 @@
 .build/
 *.xcuserdatad
 DerivedData/
+*.xcworkspace/xcuserdata/
+Strums.xcodeproj/project.xcworkspace/
+Strums.xcodeproj/xcuserdata/
