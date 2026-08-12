@@ -9,6 +9,7 @@ let package = Package(
         .library(name: "SongKit", targets: ["SongKit"]),
         .library(name: "AudioEngineKit", targets: ["AudioEngineKit"]),
         .library(name: "ListenKit", targets: ["ListenKit"]),
+        .library(name: "RecognitionKit", targets: ["RecognitionKit"]),
     ],
     targets: [
         // Chord vocabulary: notes, voicings, fingerings, diagram geometry.
@@ -33,6 +34,15 @@ let package = Package(
         // against genuinely synthesised guitar rather than only on tones.
         .target(name: "ListenKit", dependencies: ["SongKit"]),
         .testTarget(name: "ListenKitTests", dependencies: ["ListenKit", "AudioEngineKit"]),
+
+        // Turns a recording into a chart: tempo, chroma, chord decoding.
+        // Tests depend on AudioEngineKit so the recogniser can be checked
+        // against audio rendered from a chart it is expected to recover.
+        .target(name: "RecognitionKit", dependencies: ["SongKit", "ChordKit"]),
+        .testTarget(
+            name: "RecognitionKitTests",
+            dependencies: ["RecognitionKit", "AudioEngineKit"]
+        ),
 
         // Modules are declared here as they land, so the package always builds:
         //   ProgressKit — sessions, streaks, badges
