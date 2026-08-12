@@ -2,81 +2,77 @@ import ChordKit
 import SongKit
 import SwiftUI
 
-/// Temporary shell. Proves the engine packages link and render inside the app,
-/// and gives the player somewhere to grow from.
+/// Song library. A placeholder for the home screen, but already the real
+/// entry point into the player.
 struct RootView: View {
-    private let timeline = TimelineCompiler.compile(
-        DemoContent.song,
-        options: .init(countInBars: 1)
-    )
-
     var body: some View {
         NavigationStack {
             if LaunchOptions.opensPlayerDirectly {
                 PlayerView(song: DemoContent.song, autoPlay: true)
             } else {
-                songList
+                library
             }
         }
     }
 
-    private var songList: some View {
-        Group {
-            List {
-                Section("Songs") {
+    private var library: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Songs")
+                        .font(Theme.display(32))
+                        .foregroundStyle(Theme.ink)
+                    Text("Play along with chords and lyrics")
+                        .font(Theme.label(14, weight: .regular))
+                        .foregroundStyle(Theme.inkTertiary)
+                }
+                .padding(.top, 8)
+
+                ForEach(DemoContent.library) { song in
                     NavigationLink {
-                        PlayerView(song: DemoContent.song)
+                        PlayerView(song: song)
                     } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(DemoContent.song.title).font(.headline)
-                            Text("\(DemoContent.song.artist) · \(Int(DemoContent.song.tempo)) BPM")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                        songRow(song)
                     }
-                }
-
-                Section("Compiled") {
-                    LabeledContent("Events", value: "\(timeline.events.count)")
-                    LabeledContent("Duration", value: String(format: "%.1fs", timeline.duration))
-                    LabeledContent(
-                        "Beat",
-                        value: String(format: "%.0f ms", timeline.secondsPerBeat * 1000)
-                    )
+                    .buttonStyle(.plain)
                 }
             }
-            .navigationTitle("Strums")
+            .padding(.horizontal, Theme.Metrics.pagePadding)
+            .padding(.bottom, 40)
         }
-    }
-}
-
-enum DemoContent {
-    static func chord(_ symbol: String) -> Chord {
-        guard let chord = Chord(symbol: symbol) else {
-            preconditionFailure("unparseable demo chord: \(symbol)")
-        }
-        return chord
+        .paperBackground()
+        .toolbar(.hidden, for: .navigationBar)
     }
 
-    static let song = Song(
-        id: "demo",
-        title: "Demo Progression",
-        artist: "Strums",
-        tempo: 96,
-        sections: [
-            Section(
-                name: "Verse",
-                kind: .verse,
-                bars: [
-                    .whole(chord("C"), beats: 4),
-                    .whole(chord("G"), beats: 4),
-                    .whole(chord("Am"), beats: 4),
-                    .whole(chord("F"), beats: 4),
-                ],
-                strummingPatternID: "old-faithful"
-            )
-        ]
-    )
+    private func songRow(_ song: Song) -> some View {
+        HStack(spacing: 14) {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Theme.wheat)
+                .frame(width: 54, height: 54)
+                .overlay(
+                    Image(systemName: "guitars")
+                        .font(.system(size: 20))
+                        .foregroundStyle(Theme.inkSecondary)
+                )
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(song.title)
+                    .font(Theme.label(17, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                Text("\(song.artist) · \(Int(song.tempo)) BPM · \(song.sections.count) sections")
+                    .font(Theme.label(12, weight: .regular))
+                    .foregroundStyle(Theme.inkTertiary)
+            }
+
+            Spacer()
+
+            Image(systemName: "chevron.right")
+                .font(Theme.label(13, weight: .semibold))
+                .foregroundStyle(Theme.inkFaint)
+        }
+        .padding(14)
+        .cardSurface()
+    }
 }
 
 #Preview {

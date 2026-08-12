@@ -17,7 +17,8 @@ struct ChordDiagramView: View {
         VStack(spacing: 6) {
             if showsName {
                 Text(chord.name())
-                    .font(.system(.title3, design: .rounded, weight: .semibold))
+                    .font(Theme.chord(17))
+                    .foregroundStyle(Theme.ink)
                     .monospacedDigit()
             }
 
@@ -30,7 +31,7 @@ struct ChordDiagramView: View {
                 // A chord with no catalogued shape still has a name worth
                 // showing; an empty box would read as a rendering failure.
                 Text("—")
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Theme.inkFaint)
                     .aspectRatio(0.78, contentMode: .fit)
             }
         }
@@ -56,19 +57,19 @@ struct ChordDiagramView: View {
             gridTop + CGFloat(fret) * fretSpacing
         }
 
-        let lineColour = Color.primary.opacity(0.45)
+        let lineColour = Theme.ink.opacity(0.35)
 
         // Nut: a thick bar, but only when the shape sits at the top of the neck.
         if baseFret == 1 {
             var nut = Path()
             nut.move(to: CGPoint(x: gridLeft, y: gridTop))
             nut.addLine(to: CGPoint(x: gridLeft + gridWidth, y: gridTop))
-            context.stroke(nut, with: .color(.primary.opacity(0.8)), lineWidth: 3.5)
+            context.stroke(nut, with: .color(Theme.ink.opacity(0.75)), lineWidth: 3.5)
         } else {
             context.draw(
                 Text("\(baseFret)")
                     .font(.system(size: 10, weight: .medium, design: .rounded))
-                    .foregroundColor(.secondary),
+                    .foregroundColor(Theme.inkTertiary),
                 at: CGPoint(x: gridLeft - 10, y: gridTop + fretSpacing / 2)
             )
         }
@@ -103,7 +104,7 @@ struct ChordDiagramView: View {
                 ),
                 cornerRadius: 7
             )
-            context.fill(capsule, with: .color(.accentColor))
+            context.fill(capsule, with: .color(Theme.ink))
         }
 
         for (index, fret) in voicing.frets.enumerated() {
@@ -117,7 +118,7 @@ struct ChordDiagramView: View {
                 cross.addLine(to: CGPoint(x: stringX + size, y: markerRow / 2 + size))
                 cross.move(to: CGPoint(x: stringX + size, y: markerRow / 2 - size))
                 cross.addLine(to: CGPoint(x: stringX - size, y: markerRow / 2 + size))
-                context.stroke(cross, with: .color(.secondary), lineWidth: 1.5)
+                context.stroke(cross, with: .color(Theme.inkTertiary), lineWidth: 1.5)
                 continue
             }
 
@@ -132,7 +133,7 @@ struct ChordDiagramView: View {
                         height: radius * 2
                     )
                 )
-                context.stroke(ring, with: .color(.secondary), lineWidth: 1.5)
+                context.stroke(ring, with: .color(Theme.inkTertiary), lineWidth: 1.5)
                 continue
             }
 
@@ -148,7 +149,7 @@ struct ChordDiagramView: View {
                     height: radius * 2
                 )
             )
-            context.fill(dot, with: .color(.accentColor))
+            context.fill(dot, with: .color(Theme.ink))
         }
     }
 }
