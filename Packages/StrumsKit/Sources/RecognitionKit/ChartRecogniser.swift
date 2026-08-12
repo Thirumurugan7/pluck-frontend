@@ -11,8 +11,27 @@ import SongKit
 /// the version store treat it the same way.
 public struct ChartRecogniser: Sendable {
 
+    /// How a beat sequence is divided into bars.
+    public struct Meter: Sendable, Equatable {
+        public let beatsPerBar: Int
+        /// Beats to discard before the first bar line — a pickup.
+        public let phase: Int
+        /// Fraction of chord changes that land on a bar line.
+        public let strength: Double
+
+        public var timeSignature: TimeSignature {
+            // Six beats to a bar is compound time, counted in eighths.
+            beatsPerBar == 6 ? TimeSignature(beatsPerBar: 6, beatUnit: 8)
+                             : TimeSignature(beatsPerBar: beatsPerBar)
+        }
+    }
+
     public struct Options: Sendable {
+        /// Used when meter detection is off, or finds nothing convincing.
         public var timeSignature: TimeSignature
+        /// Works the meter out from where chord changes fall rather than
+        /// assuming four beats to a bar.
+        public var detectsMeter: Bool
         /// Bars per section in the produced chart. Sections exist so a long
         /// song is navigable, not because structure has been detected.
         public var barsPerSection: Int
@@ -20,10 +39,12 @@ public struct ChartRecogniser: Sendable {
 
         public init(
             timeSignature: TimeSignature = .fourFour,
+            detectsMeter: Bool = true,
             barsPerSection: Int = 8,
             stickiness: Double = 0.08
         ) {
             self.timeSignature = timeSignature
+            self.detectsMeter = detectsMeter
             self.barsPerSection = barsPerSection
             self.stickiness = stickiness
         }
@@ -33,6 +54,8 @@ public struct ChartRecogniser: Sendable {
 
     public struct Result: Sendable {
         public let song: Song
+        /// What the meter was taken to be, and how strongly the music agreed.
+        public let meter: Meter
         public let bpm: Double
         /// Mean similarity across beats — a rough measure of how well the audio
         /// matched any chord at all. Low values mean a dense mix or no chords,
@@ -93,8 +116,14 @@ public struct ChartRecogniser: Sendable {
         let decoded = decoder.decode(beatChroma: perBeat, beatBass: perBeatBass)
         guard !decoded.isEmpty else { throw RecogniseError.tooShort }
 
+        let chords = decoded.map(\.chord)
+        let meter = options.detectsMeter
+            ? Self.detectMeter(in: chords, fallback: options.timeSignature.beatsPerBar)
+            : Meter(beatsPerBar: options.timeSignature.beatsPerBar, phase: 0, strength: 0)
+
         let song = assemble(
-            decoded.map(\.chord),
+            chords,
+            meter: meter,
             bpm: tempo.bpm,
             title: title,
             artist: artist,
@@ -103,27 +132,104 @@ public struct ChartRecogniser: Sendable {
 
         let confidence = decoded.reduce(0.0) { $0 + $1.confidence } / Double(decoded.count)
 
+        // The chart starts at the first bar line rather than the first beat,
+        // so the lead-in moves with it or the whole song sits a pickup early
+        // against the recording.
+        let firstBarBeat = min(meter.phase, max(0, tempo.beats.count - 1))
+
         return Result(
             song: song,
+            meter: meter,
             bpm: tempo.bpm,
             confidence: confidence,
             beatCount: decoded.count,
-            leadIn: tempo.beats.first ?? 0
+            leadIn: tempo.beats.isEmpty ? 0 : tempo.beats[firstBarBeat]
         )
+    }
+
+    /// Works out how many beats make a bar, and where the first one starts.
+    ///
+    /// Assuming four is wrong often enough to matter: a song in 6/8 comes out
+    /// with its bar lines lying across the chord changes rather than on them,
+    /// which shows up in the chart as a progression that never lines up.
+    /// Chord changes are the evidence — they fall on bar lines far more often
+    /// than anywhere else, so the grouping that catches the most of them is
+    /// almost always the real one.
+    static func detectMeter(in chords: [Chord], fallback: Int) -> Meter {
+        guard chords.count > 1 else {
+            return Meter(beatsPerBar: fallback, phase: 0, strength: 0)
+        }
+        var changes: [Int] = []
+        for index in 1..<chords.count where chords[index] != chords[index - 1] {
+            changes.append(index)
+        }
+        guard changes.count >= 3 else {
+            return Meter(beatsPerBar: fallback, phase: 0, strength: 0)
+        }
+
+        /// Best phase for a given grouping, and how much of the music agrees.
+        func score(_ beatsPerBar: Int) -> Meter {
+            var best = Meter(beatsPerBar: beatsPerBar, phase: 0, strength: 0)
+            for phase in 0..<beatsPerBar {
+                let onBarLine = changes.filter { ($0 - phase) % beatsPerBar == 0 }.count
+                let strength = Double(onBarLine) / Double(changes.count)
+                if strength > best.strength {
+                    best = Meter(beatsPerBar: beatsPerBar, phase: phase, strength: strength)
+                }
+            }
+            return best
+        }
+
+        // Candidates are ranked against each other rather than against a fixed
+        // threshold. Decoded chords are never clean enough for an absolute cut
+        // to separate a real 3 from a real 4 — both land around two thirds —
+        // so what matters is which grouping explains the music best.
+        //
+        // Largest first, and ties go to the largest. Order is easy to get
+        // backwards: changes falling every four beats also fall every two, so
+        // a smaller grouping always ties, and tried first it would win
+        // everything. The larger grouping is the more specific claim, and the
+        // one a musician would make.
+        var best = Meter(beatsPerBar: fallback, phase: 0, strength: 0)
+        for beatsPerBar in [6, 4, 3, 2] {
+            let candidate = score(beatsPerBar)
+            if candidate.strength > best.strength {
+                best = candidate
+            }
+        }
+
+        // A weak winner is not evidence. On a dense recording the changes are
+        // scattered enough that some grouping always edges ahead, and trusting
+        // it produced a song in 2/4 that is plainly in four. Below this the
+        // caller's default is the better answer.
+        guard best.strength >= 0.6 else {
+            return Meter(beatsPerBar: fallback, phase: 0, strength: best.strength)
+        }
+
+        // The phase is only acted on when the reading is strong. Discarding an
+        // opening bar as a pickup that was never there shifts the entire chart
+        // by a bar, which is far worse than simply starting at beat one — so a
+        // middling phase is dropped while the grouping is kept.
+        guard best.strength >= 0.85 else {
+            return Meter(beatsPerBar: best.beatsPerBar, phase: 0, strength: best.strength)
+        }
+        return best
     }
 
     /// Groups a chord-per-beat sequence into bars and sections.
     func assemble(
         _ chordsPerBeat: [Chord],
+        meter: Meter,
         bpm: Double,
         title: String,
         artist: String,
         id: String
     ) -> Song {
-        let beatsPerBar = options.timeSignature.beatsPerBar
+        let beatsPerBar = meter.beatsPerBar
         var bars: [Bar] = []
 
-        var index = 0
+        // Discard the pickup, so bar one starts where the music's does.
+        var index = min(meter.phase, chordsPerBeat.count)
         while index < chordsPerBeat.count {
             let end = min(index + beatsPerBar, chordsPerBeat.count)
             let barChords = Array(chordsPerBeat[index..<end])
@@ -186,7 +292,7 @@ public struct ChartRecogniser: Sendable {
             title: title,
             artist: artist,
             tempo: bpm,
-            timeSignature: options.timeSignature,
+            timeSignature: meter.timeSignature,
             capo: 0,
             sections: sections,
             provenance: .generated

@@ -28,16 +28,20 @@ public struct ChordDecoder {
     /// no way to prefer C major over A minor beyond whichever harmonic
     /// happened to be louder.
     public var bassWeight: Double
+    /// Added when a chord's root is the loudest note in the bass.
+    public var rootBonus: Double
     /// Below this, a beat is called ambiguous rather than guessed at.
     public var minimumConfidence: Double
 
     public init(
         stickiness: Double = 0.08,
         bassWeight: Double = 0.25,
+        rootBonus: Double = 0.0,
         minimumConfidence: Double = 0.0
     ) {
         self.stickiness = stickiness
         self.bassWeight = bassWeight
+        self.rootBonus = rootBonus
         self.minimumConfidence = minimumConfidence
     }
 
@@ -121,6 +125,15 @@ public struct ChordDecoder {
                 var score = similarity(chroma, template)
                 if let bass {
                     score += bassWeight * bass[chord.root.value]
+                    // A discrete bonus on top of the proportional one. Chords a
+                    // third apart share two of three notes, and the loudest
+                    // bass note is the evidence that settles them — without
+                    // this, a IV chord is read as its relative minor for a
+                    // whole song.
+                    if let strongest = bass.enumerated().max(by: { $0.element < $1.element })?.offset,
+                       strongest == chord.root.value {
+                        score += rootBonus
+                    }
                 }
                 if let previous, chord == previous { score += stickiness }
                 if score > bestScore {
@@ -131,6 +144,29 @@ public struct ChordDecoder {
 
             previous = bestChord
             result.append(BeatChord(chord: bestChord, confidence: bestScore))
+        }
+        return smoothed(result)
+    }
+
+    /// Removes chords that last a single beat between two identical neighbours.
+    ///
+    /// Music almost never does that; a decoder does it constantly, on one weak
+    /// beat where a passing note tips the balance. Beyond looking wrong, a
+    /// one-beat blip creates two spurious chord changes, and the meter is
+    /// worked out from where changes fall — a single stray beat was enough to
+    /// have a song in four charted in two.
+    ///
+    /// Preferred to leaning harder on stickiness, which suppresses the same
+    /// flicker but also cements genuine mistakes for bars at a time.
+    private func smoothed(_ beats: [BeatChord]) -> [BeatChord] {
+        guard beats.count > 2 else { return beats }
+        var result = beats
+        for index in 1..<(beats.count - 1) {
+            let before = result[index - 1].chord
+            let after = beats[index + 1].chord
+            if before == after, result[index].chord != before {
+                result[index] = BeatChord(chord: before, confidence: result[index].confidence)
+            }
         }
         return result
     }

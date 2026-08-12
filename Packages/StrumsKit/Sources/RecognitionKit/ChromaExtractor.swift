@@ -10,8 +10,12 @@ public struct ChromaExtractor {
     public var sampleRate: Double
     public var frameSize: Int
     public var hopSize: Int
-    /// Below this, bass notes and room rumble dominate and the pitch estimate
-    /// per bin is too coarse to attribute to a semitone.
+    /// Low enough to include a bass guitar's open E at 41 Hz.
+    ///
+    /// This was 70 Hz, which sounds cautious and is in fact a bug: it excluded
+    /// the fundamental of most bass notes outright, so the "bass" chroma was
+    /// reading harmonics rather than the note being played, and could not do
+    /// the one job it exists for.
     public var minFrequency: Double
     /// Above this there is little chord information and plenty of cymbals.
     public var maxFrequency: Double
@@ -85,7 +89,9 @@ public struct ChromaExtractor {
             }
             guard !bins.isEmpty else { continue }
             noteBins.append((((midi % 12) + 12) % 12, bins))
-            // Roughly E2 to G3: where a guitar's bass notes live.
+            // A1 to G3. The low bound stops short of a kick drum's thump,
+            // which is broadband, lands on no pitch class in particular, and
+            // on a full mix is louder than the bass guitar it would drown.
             if midi <= 55 {
                 bassNotes.append((((midi % 12) + 12) % 12, Array(bins.prefix(2))))
             }

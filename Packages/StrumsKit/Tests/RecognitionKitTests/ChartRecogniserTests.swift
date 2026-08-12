@@ -166,6 +166,56 @@ struct ChordDecoderTests {
     }
 }
 
+@Suite("Meter detection")
+struct MeterTests {
+    private func chords(_ symbols: [String]) -> [Chord] { symbols.map(chord) }
+
+    @Test("Four beats to a bar is found when changes land every four")
+    func fourFour() {
+        let sequence = chords(["C","C","C","C","G","G","G","G","Am","Am","Am","Am","F","F","F","F"])
+        let meter = ChartRecogniser.detectMeter(in: sequence, fallback: 4)
+        #expect(meter.beatsPerBar == 4)
+        #expect(meter.phase == 0)
+    }
+
+    @Test("Three beats to a bar is not reported as four")
+    func threeFour() {
+        // The failure this exists for: a waltz assumed to be in four puts every
+        // bar line across a chord change instead of on one.
+        let sequence = chords(["C","C","C","G","G","G","Am","Am","Am","F","F","F","C","C","C"])
+        let meter = ChartRecogniser.detectMeter(in: sequence, fallback: 4)
+        #expect(meter.beatsPerBar == 3, "got \(meter.beatsPerBar) beats per bar")
+    }
+
+    @Test("Six beats to a bar is distinguished from three")
+    func sixEight() {
+        var sequence: [Chord] = []
+        for symbol in ["C", "G", "Am", "F", "C", "G"] {
+            sequence += Array(repeating: chord(symbol), count: 6)
+        }
+        let meter = ChartRecogniser.detectMeter(in: sequence, fallback: 4)
+        #expect(meter.beatsPerBar == 6, "got \(meter.beatsPerBar)")
+        #expect(meter.timeSignature.beatUnit == 8, "six to a bar is compound time")
+    }
+
+    @Test("A pickup is found and discarded rather than shifting every bar")
+    func pickup() {
+        // Two beats before the first real bar line.
+        let sequence = chords(["G","G","C","C","C","C","G","G","G","G","Am","Am","Am","Am"])
+        let meter = ChartRecogniser.detectMeter(in: sequence, fallback: 4)
+        #expect(meter.beatsPerBar == 4)
+        #expect(meter.phase == 2, "got phase \(meter.phase)")
+    }
+
+    @Test("A chart with almost no changes falls back rather than inventing a meter")
+    func tooFewChanges() {
+        let sequence = chords(["C","C","C","C","C","C","C","C"])
+        let meter = ChartRecogniser.detectMeter(in: sequence, fallback: 4)
+        #expect(meter.beatsPerBar == 4)
+        #expect(meter.strength == 0)
+    }
+}
+
 @Suite("End-to-end recognition")
 struct ChartRecogniserTests {
     @Test("A rendered progression is recovered from its own audio")
@@ -256,6 +306,42 @@ struct ChartRecogniserTests {
                 artist: "y"
             )
         }
+    }
+
+    @Test("A waltz is charted in three, not four")
+    func recognisesThreeFour() throws {
+        // Rendered in 3/4 and read back. Before meter detection this came out
+        // in four, with the bar lines lying across every chord change.
+        let chords = ["C", "G", "Am", "F", "C", "G", "Am", "F"].map(chord)
+        let song = Song(
+            id: "waltz",
+            title: "Waltz",
+            artist: "Test",
+            tempo: 120,
+            timeSignature: .threeFour,
+            sections: [
+                Section(
+                    name: "Part",
+                    kind: .verse,
+                    bars: chords.map { .whole($0, beats: 3) },
+                    strummingPatternID: "all-down"
+                )
+            ]
+        )
+        let audio = TimelineRenderer.render(
+            TimelineCompiler.compile(song),
+            options: .init(synth: .init(sampleRate: sampleRate), normalize: false)
+        )
+        let result = try ChartRecogniser().recognise(
+            samples: audio,
+            sampleRate: sampleRate,
+            title: "Waltz",
+            artist: "Test"
+        )
+        #expect(
+            result.song.timeSignature.beatsPerBar == 3,
+            "charted in \(result.song.timeSignature.beatsPerBar), meter strength \(result.meter.strength)"
+        )
     }
 
     @Test("Lead-in is reported so the chart can be lined up with the recording")
