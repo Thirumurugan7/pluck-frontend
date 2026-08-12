@@ -12,6 +12,16 @@ struct RootView: View {
 
     var body: some View {
         NavigationStack {
+            if LaunchOptions.opensPlayerDirectly {
+                PlayerView(song: DemoContent.song, autoPlay: true)
+            } else {
+                songList
+            }
+        }
+    }
+
+    private var songList: some View {
+        Group {
             List {
                 Section("Songs") {
                     NavigationLink {
