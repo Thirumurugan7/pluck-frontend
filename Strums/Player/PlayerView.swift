@@ -20,6 +20,7 @@ struct PlayerView: View {
     @State private var engine = PlaybackEngine()
     @State private var sheet = LyricSheet(lines: [])
     @State private var sections = SectionMap(spans: [])
+    @State private var chordChart = ChordChart(bars: [])
     @State private var isChoosingAudio = false
     /// The chart as edited. The song passed in stays untouched, so reverting
     /// costs nothing and never has to reload from storage.
@@ -56,7 +57,15 @@ struct PlayerView: View {
                             Divider().overlay(Theme.hairline)
 
                             if sheet.isEmpty {
-                                emptySheetNotice
+                                // No lyrics — a recognised chart never has any.
+                                // Bars in a grid is what a chord chart looks
+                                // like without words, and it beats a notice
+                                // explaining what is absent.
+                                ChordChartView(
+                                    chart: chordChart,
+                                    currentTime: now,
+                                    onEditBar: isEditing ? { editBar($0) } : nil
+                                )
                             } else {
                                 LyricSheetView(
                                     sheet: sheet,
@@ -127,6 +136,29 @@ struct PlayerView: View {
         guard let timeline = engine.timeline else { return }
         sheet = LyricSheet.build(from: timeline, song: workingChart)
         sections = SectionMap.build(song: workingChart, timeline: timeline)
+        chordChart = ChordChart.build(
+            song: workingChart,
+            timeline: timeline,
+            sections: sections
+        )
+    }
+
+    /// Opens the editor on the first chord of a bar in the grid.
+    private func editBar(_ barIndex: Int) {
+        var seen = 0
+        for (sectionIndex, section) in workingChart.sections.enumerated() {
+            for barOffset in section.bars.indices {
+                if seen == barIndex {
+                    editingAddress = ChordAddress(
+                        section: sectionIndex,
+                        bar: barOffset,
+                        slot: 0
+                    )
+                    return
+                }
+                seen += 1
+            }
+        }
     }
 
     /// Applies an edit and reloads, so what is heard always matches what is
@@ -157,7 +189,10 @@ struct PlayerView: View {
             pattern: pattern,
             sectionName: span?.section.name ?? song.title,
             beatsIntoSection: beatsIn,
-            isPlaying: engine.isPlaying
+            isPlaying: engine.isPlaying,
+            onChoosePattern: { id in
+                apply { $0.settingStrummingPattern(id) }
+            }
         )
     }
 

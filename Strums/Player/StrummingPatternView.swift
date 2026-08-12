@@ -15,6 +15,9 @@ struct StrummingPatternView: View {
     /// Beats elapsed since the section began. Drives the highlight.
     let beatsIntoSection: Double
     let isPlaying: Bool
+    /// Sets the pattern for the song. A recognised chart arrives without one,
+    /// because nothing in the audio says how it was strummed.
+    var onChoosePattern: ((String?) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -24,27 +27,57 @@ struct StrummingPatternView: View {
                     .foregroundStyle(Theme.inkTertiary)
                     .tracking(0.8)
 
-                if let pattern {
-                    Text(pattern.name)
-                        .font(Theme.label(11, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Theme.accentSoft))
-                }
+                patternPicker
+
                 Spacer()
             }
 
             if let pattern {
                 steps(for: pattern)
             } else {
-                Text("Free strumming")
-                    .font(Theme.label(13, weight: .regular))
+                Text("Tap “Pick a pattern” to add a strumming rhythm.")
+                    .font(Theme.label(12, weight: .regular))
                     .foregroundStyle(Theme.inkTertiary)
             }
         }
         .padding(.horizontal, Theme.Metrics.pagePadding)
         .padding(.vertical, 10)
+    }
+
+    @ViewBuilder
+    private var patternPicker: some View {
+        if let onChoosePattern {
+            Menu {
+                ForEach(StrummingPattern.builtIn) { option in
+                    Button {
+                        onChoosePattern(option.id)
+                    } label: {
+                        Text("\(option.name)   \(option.notation)")
+                    }
+                }
+                if pattern != nil {
+                    Divider()
+                    Button("No pattern") { onChoosePattern(nil) }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(pattern?.name ?? "Pick a pattern")
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                }
+                .font(Theme.label(11, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(Theme.accentSoft))
+            }
+        } else if let pattern {
+            Text(pattern.name)
+                .font(Theme.label(11, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(Theme.accentSoft))
+        }
     }
 
     /// Index of the step currently sounding, or nil when stopped.

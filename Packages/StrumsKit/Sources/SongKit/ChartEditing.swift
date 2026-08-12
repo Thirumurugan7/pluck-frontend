@@ -198,6 +198,26 @@ extension Song {
         }
     }
 
+    /// Sets the strumming pattern for every section.
+    ///
+    /// A recognised chart arrives without one — nothing in the audio says how
+    /// it was strummed — so the player has to be able to choose. Applied to
+    /// the whole song rather than a section at a time, because that is how a
+    /// player thinks about it until they want otherwise.
+    public func settingStrummingPattern(_ id: String?) -> Song {
+        replacingSections(
+            sections.map { section in
+                Section(
+                    name: section.name,
+                    kind: section.kind,
+                    bars: section.bars,
+                    strummingPatternID: id,
+                    lyrics: section.lyrics
+                )
+            }
+        )
+    }
+
     /// Every chord's address, in reading order: section by section, bar by
     /// bar, slot by slot.
     ///

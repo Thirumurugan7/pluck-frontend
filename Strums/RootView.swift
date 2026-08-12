@@ -29,8 +29,10 @@ struct RootView: View {
 
     @State private var tab: Tab = .songs
     @State private var library = SongLibrary()
-    /// Set when an import finishes, so the new song opens straight away.
-    @State private var justAdded: LibraryEntry?
+    /// Songs pushed on top of the library. Owned here rather than inside the
+    /// list so the shell knows when a song is open — the tab bar floats above
+    /// everything, and without this it sits on top of the player.
+    @State private var songPath: [LibraryEntry] = []
 
     var body: some View {
         if LaunchOptions.opensPlayerDirectly {
@@ -51,23 +53,36 @@ struct RootView: View {
             Group {
                 switch tab {
                 case .songs:
-                    NavigationStack {
-                        SongLibraryView(library: library, openEntry: $justAdded)
+                    NavigationStack(path: $songPath) {
+                        SongLibraryView(library: library)
+                            .navigationDestination(for: LibraryEntry.self) { entry in
+                                PlayerView(
+                                    song: entry.song,
+                                    audioURL: library.audioURL(for: entry),
+                                    initialAlignment: entry.alignment
+                                )
+                            }
                     }
                 case .add:
                     ImportView(library: library) { entry in
                         // Land on the song that was just made, rather than
                         // leaving it to be found in a list.
-                        justAdded = entry
                         tab = .songs
+                        songPath = [entry]
                     }
                 case .tuner:
                     TunerView()
                 }
             }
 
-            tabBar
+            // Hidden while a song is open: it is a root-level control, and
+            // floating it over the player covered the chart.
+            if songPath.isEmpty {
+                tabBar
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .animation(.snappy(duration: 0.22), value: songPath.isEmpty)
     }
 
     private var tabBar: some View {
@@ -108,7 +123,6 @@ struct RootView: View {
 /// The collection.
 struct SongLibraryView: View {
     let library: SongLibrary
-    @Binding var openEntry: LibraryEntry?
 
     var body: some View {
         ScrollView {
@@ -124,9 +138,7 @@ struct SongLibraryView: View {
                 .padding(.top, 8)
 
                 ForEach(library.sorted) { entry in
-                    NavigationLink {
-                        player(for: entry)
-                    } label: {
+                    NavigationLink(value: entry) {
                         row(entry)
                     }
                     .buttonStyle(.plain)
@@ -137,17 +149,6 @@ struct SongLibraryView: View {
         }
         .paperBackground()
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(item: $openEntry) { entry in
-            player(for: entry)
-        }
-    }
-
-    private func player(for entry: LibraryEntry) -> some View {
-        PlayerView(
-            song: entry.song,
-            audioURL: library.audioURL(for: entry),
-            initialAlignment: entry.alignment
-        )
     }
 
     private func row(_ entry: LibraryEntry) -> some View {
