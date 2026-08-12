@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "ChordKit", targets: ["ChordKit"]),
         .library(name: "SongKit", targets: ["SongKit"]),
         .library(name: "AudioEngineKit", targets: ["AudioEngineKit"]),
+        .library(name: "ListenKit", targets: ["ListenKit"]),
     ],
     targets: [
         // Chord vocabulary: notes, voicings, fingerings, diagram geometry.
@@ -27,8 +28,13 @@ let package = Package(
         // without building and launching the app.
         .executableTarget(name: "StrumsBounce", dependencies: ["AudioEngineKit", "SongKit", "ChordKit"]),
 
+        // Pitch detection for the tuner, onset detection and strum scoring.
+        // Its tests depend on AudioEngineKit so the detectors can be checked
+        // against genuinely synthesised guitar rather than only on tones.
+        .target(name: "ListenKit", dependencies: ["SongKit"]),
+        .testTarget(name: "ListenKitTests", dependencies: ["ListenKit", "AudioEngineKit"]),
+
         // Modules are declared here as they land, so the package always builds:
-        //   ListenKit   — pitch detection, onset detection, strum scoring
         //   ProgressKit — sessions, streaks, badges
     ],
     swiftLanguageModes: [.v6]
