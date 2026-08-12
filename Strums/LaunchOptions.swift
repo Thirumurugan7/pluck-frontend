@@ -17,4 +17,12 @@ enum LaunchOptions {
         false
         #endif
     }
+
+    static var opensTunerDirectly: Bool {
+        #if DEBUG
+        CommandLine.arguments.contains("-openTuner")
+        #else
+        false
+        #endif
+    }
 }

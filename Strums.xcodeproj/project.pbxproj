@@ -10,6 +10,7 @@
 		100000000000000000C0AA01 /* ChordKit in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000B7AA01 /* ChordKit */; };
 		100000000000000000C1AA01 /* SongKit in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000B8AA01 /* SongKit */; };
 		100000000000000000C2AA01 /* AudioEngineKit in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000B9AA01 /* AudioEngineKit */; };
+		100000000000000000C3AA01 /* ListenKit in Frameworks */ = {isa = PBXBuildFile; productRef = 100000000000000000BAAA01 /* ListenKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,6 +29,7 @@
 				100000000000000000C0AA01 /* ChordKit in Frameworks */,
 				100000000000000000C1AA01 /* SongKit in Frameworks */,
 				100000000000000000C2AA01 /* AudioEngineKit in Frameworks */,
+				100000000000000000C3AA01 /* ListenKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -73,6 +75,7 @@
 				100000000000000000B7AA01 /* ChordKit */,
 				100000000000000000B8AA01 /* SongKit */,
 				100000000000000000B9AA01 /* AudioEngineKit */,
+				100000000000000000BAAA01 /* ListenKit */,
 			);
 			productName = Strums;
 			productReference = 100000000000000000A5AA01 /* Strums.app */;
@@ -286,6 +289,10 @@
 		100000000000000000B9AA01 /* AudioEngineKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = AudioEngineKit;
+		};
+		100000000000000000BAAA01 /* ListenKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ListenKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
