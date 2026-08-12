@@ -4,27 +4,54 @@ import Observation
 import SongKit
 import SwiftUI
 
-/// Plays a compiled timeline and reports where the playhead is.
+/// Plays a chart and reports where the playhead is.
 ///
-/// The whole performance is rendered to one buffer up front rather than
-/// scheduled note by note in realtime. That trades a little memory for two
-/// things worth having: the audio cannot drift away from the chart, because
-/// both come from the same compiled timeline; and the playhead is simply the
-/// player's own sample position, so the falling chords are locked to the
-/// waveform by construction rather than by a timer chasing it.
+/// Audio comes from an `AudioSource`: either synthesised from the chart, or a
+/// recording the user already owns. Both are decoded to one buffer up front, so
+/// the playhead is the player's own sample position and the chart cannot drift
+/// away from what is sounding.
 @MainActor
 @Observable
 final class PlaybackEngine {
 
+    enum Source: Equatable {
+        /// Generated from the chart. Tempo changes re-render.
+        case synthesised
+        /// A file the user chose. Tempo changes are done by time-stretching.
+        case file(url: URL, name: String)
+
+        var isFile: Bool {
+            if case .file = self { return true }
+            return false
+        }
+
+        var displayName: String {
+            switch self {
+            case .synthesised: "Backing track"
+            case let .file(_, name): name
+            }
+        }
+    }
+
     private(set) var timeline: Timeline?
     private(set) var isPlaying = false
     private(set) var song: Song?
+    private(set) var source: Source = .synthesised
+    /// Set when a chosen file could not be read, for the view to show.
+    private(set) var loadFailure: String?
 
-    /// Practice speed. Changing it recompiles and re-renders.
+    /// Practice speed. Re-renders synthesised audio; time-stretches a file.
     var tempoScale: Double = 1.0 {
         didSet {
             guard tempoScale != oldValue, let song else { return }
-            reload(song: song, restart: false)
+            if source.isFile {
+                // The chart is compiled in real-recording seconds, and the
+                // stretch unit slows the audio. The playhead is measured in
+                // source samples, so both slow together with nothing to sync.
+                timePitch.rate = Float(tempoScale)
+            } else {
+                reload(song: song, restart: false)
+            }
         }
     }
 
@@ -35,26 +62,31 @@ final class PlaybackEngine {
         }
     }
 
+    /// Seconds into the recording where the chart's first beat lands.
+    ///
+    /// A recording has an intro, a count-in, silence — the chart does not. This
+    /// is the one number that ties them together, and it is why importing audio
+    /// needs an alignment step at all.
+    var alignmentOffset: TimeInterval = 0
+
     var countInBars: Int = 1
 
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
+    private let timePitch = AVAudioUnitTimePitch()
     private var buffer: AVAudioPCMBuffer?
     private let sampleRate: Double = 44_100
     private var isEngineRunning = false
 
-    /// Sample offset the current segment started from, so seeking and
-    /// pause/resume report an absolute position rather than a relative one.
     private var segmentStartSample: AVAudioFramePosition = 0
     private var pausedAtSample: AVAudioFramePosition = 0
 
     init() {
         engine.attach(player)
-        engine.connect(
-            player,
-            to: engine.mainMixerNode,
-            format: AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)
-        )
+        engine.attach(timePitch)
+        let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)
+        engine.connect(player, to: timePitch, format: format)
+        engine.connect(timePitch, to: engine.mainMixerNode, format: format)
     }
 
     // MARK: - Loading
@@ -63,36 +95,77 @@ final class PlaybackEngine {
         reload(song: song, restart: true)
     }
 
+    /// Switches to a recording the user owns. The chart is unchanged; only what
+    /// sounds underneath it changes.
+    func useFile(url: URL, name: String) {
+        source = .file(url: url, name: name)
+        tempoScale = 1.0
+        timePitch.rate = 1.0
+        if let song { reload(song: song, restart: true) }
+    }
+
+    func useSynthesisedBacking() {
+        source = .synthesised
+        timePitch.rate = 1.0
+        alignmentOffset = 0
+        if let song { reload(song: song, restart: true) }
+    }
+
     private func reload(song: Song, restart: Bool) {
         let wasPlaying = isPlaying
         let position = restart ? 0 : currentTime
 
         stop()
         self.song = song
+        loadFailure = nil
+
+        // A recording plays at its own speed, so the chart is compiled in real
+        // seconds and the stretch unit does the slowing. Synthesised audio is
+        // re-rendered instead, which sounds better than stretching.
+        let compileScale = source.isFile ? 1.0 : tempoScale
+        // A count-in makes no sense over a recording that already has an intro.
+        let bars = source.isFile ? 0 : countInBars
 
         let compiled = TimelineCompiler.compile(
             song,
             options: .init(
-                tempoScale: tempoScale,
+                tempoScale: compileScale,
                 capoOverride: capo,
-                countInBars: countInBars
+                countInBars: bars
             )
         )
         timeline = compiled
 
-        let samples = TimelineRenderer.render(
-            compiled,
-            options: .init(
-                synth: .init(sampleRate: sampleRate),
-                clickMode: .countIn,
-                tailSeconds: 2.5
-            )
-        )
-        buffer = Self.makeBuffer(from: samples, sampleRate: sampleRate)
+        do {
+            let samples = try makeSource(for: compiled).loadSamples(sampleRate: sampleRate)
+            buffer = Self.makeBuffer(from: samples, sampleRate: sampleRate)
+        } catch {
+            loadFailure = error.localizedDescription
+            buffer = nil
+            // Fall back rather than leaving the screen silent and inexplicable.
+            source = .synthesised
+            if let fallback = try? SynthesisedAudioSource(timeline: compiled, options: synthOptions)
+                .loadSamples(sampleRate: sampleRate) {
+                buffer = Self.makeBuffer(from: fallback, sampleRate: sampleRate)
+            }
+        }
 
         if wasPlaying, !restart {
             seek(to: position)
             play()
+        }
+    }
+
+    private var synthOptions: TimelineRenderer.Options {
+        .init(clickMode: .countIn, tailSeconds: 2.5)
+    }
+
+    private func makeSource(for timeline: Timeline) -> AudioSource {
+        switch source {
+        case .synthesised:
+            SynthesisedAudioSource(timeline: timeline, options: synthOptions)
+        case let .file(url, _):
+            FileAudioSource(url: url)
         }
     }
 
@@ -126,8 +199,6 @@ final class PlaybackEngine {
         segmentStartSample = max(0, startFrame)
 
         if segmentStartSample > 0 {
-            // Resuming: play only what remains, and remember the offset so the
-            // reported time stays absolute.
             let remaining = AVAudioFrameCount(
                 AVAudioFramePosition(buffer.frameLength) - segmentStartSample
             )
@@ -179,11 +250,20 @@ final class PlaybackEngine {
         if wasPlaying { play() }
     }
 
-    /// Restarts from the top, including the count-in.
     func restart() {
         let wasPlaying = isPlaying
         stop()
         if wasPlaying { play() }
+    }
+
+    /// Shifts the chart against the recording, for pulling it into line by ear.
+    func nudgeAlignment(by seconds: TimeInterval) {
+        alignmentOffset = max(0, alignmentOffset + seconds)
+    }
+
+    /// Sets alignment from where playback currently is — tap on the first beat.
+    func markAlignmentHere() {
+        alignmentOffset = max(0, audioTime)
     }
 
     private func handlePlaybackFinished() {
@@ -202,19 +282,20 @@ final class PlaybackEngine {
         return segmentStartSample + playerTime.sampleTime
     }
 
-    /// Seconds from the start of the count-in. Read every frame by the view.
-    var currentTime: TimeInterval {
+    /// Position within the audio itself.
+    var audioTime: TimeInterval {
         Double(currentSample) / sampleRate
     }
 
-    /// Seconds from the first beat of the song, negative during the count-in.
-    var songTime: TimeInterval {
-        guard let timeline else { return currentTime }
-        return currentTime - Double(countInBars) * 4 * timeline.secondsPerBeat
+    /// Position within the chart. Over a recording these differ by the
+    /// alignment offset; over synthesised audio they are the same thing.
+    var currentTime: TimeInterval {
+        source.isFile ? audioTime - alignmentOffset : audioTime
     }
 
     var duration: TimeInterval {
-        timeline?.duration ?? 0
+        guard let buffer else { return timeline?.duration ?? 0 }
+        return Double(buffer.frameLength) / sampleRate
     }
 
     // MARK: - Engine lifecycle
@@ -225,8 +306,6 @@ final class PlaybackEngine {
             try engine.start()
             isEngineRunning = true
         } catch {
-            // Playback is the feature; failing to start it should not take the
-            // screen down. The transport simply reports that nothing is playing.
             isEngineRunning = false
             isPlaying = false
         }
@@ -241,7 +320,7 @@ final class PlaybackEngine {
             try session.setCategory(.playback, mode: .default)
             try session.setActive(true)
         } catch {
-            // Non-fatal: the engine may still produce sound on the default route.
+            // Non-fatal: the engine may still reach the default route.
         }
         #endif
     }

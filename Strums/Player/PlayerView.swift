@@ -1,6 +1,7 @@
 import ChordKit
 import SongKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The song screen: a chord sheet you read while it plays.
 ///
@@ -14,6 +15,7 @@ struct PlayerView: View {
     @State private var engine = PlaybackEngine()
     @State private var sheet = LyricSheet(lines: [])
     @State private var sections = SectionMap(spans: [])
+    @State private var isChoosingAudio = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -54,7 +56,19 @@ struct PlayerView: View {
                 }
             }
 
-            transport
+            VStack(alignment: .trailing, spacing: 10) {
+                if engine.source.isFile {
+                    alignmentBar
+                }
+                transport
+            }
+        }
+        .fileImporter(
+            isPresented: $isChoosingAudio,
+            allowedContentTypes: [.audio, .mp3, .mpeg4Audio, .wav, .aiff],
+            allowsMultipleSelection: false
+        ) { result in
+            handleImport(result)
         }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
@@ -110,11 +124,91 @@ struct PlayerView: View {
 
             Spacer()
 
+            sourceControl
             transposeControl
             capoPill
         }
         .padding(.horizontal, Theme.Metrics.pagePadding)
         .padding(.bottom, 12)
+    }
+
+    /// Chooses what sounds under the chart.
+    private var sourceControl: some View {
+        Menu {
+            Button {
+                engine.useSynthesisedBacking()
+            } label: {
+                Label("Backing track", systemImage: "guitars")
+            }
+            Button {
+                isChoosingAudio = true
+            } label: {
+                Label("Play along with a file…", systemImage: "waveform")
+            }
+            if engine.source.isFile {
+                Section(engine.source.displayName) {
+                    Button("Remove file") { engine.useSynthesisedBacking() }
+                }
+            }
+        } label: {
+            Image(systemName: engine.source.isFile ? "waveform" : "guitars")
+                .font(Theme.label(15, weight: .semibold))
+                .foregroundStyle(engine.source.isFile ? Theme.accent : Theme.inkSecondary)
+                .padding(8)
+        }
+    }
+
+    /// Ties the chart to the recording.
+    ///
+    /// A recording has an intro and a count-off; the chart starts at bar one.
+    /// The offset between them is the only thing standing between a chart that
+    /// follows the song and one that is uselessly adrift, and it cannot be
+    /// guessed — so it is set by ear, on the first beat.
+    private var alignmentBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                engine.markAlignmentHere()
+            } label: {
+                Text("Set beat 1")
+                    .font(Theme.label(12, weight: .semibold))
+                    .foregroundStyle(Theme.card)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Theme.accent))
+            }
+
+            Button { engine.nudgeAlignment(by: -0.05) } label: {
+                Image(systemName: "minus").font(Theme.label(12, weight: .bold))
+            }
+            Text(String(format: "%+.2fs", engine.alignmentOffset))
+                .font(Theme.label(12, weight: .semibold).monospacedDigit())
+                .foregroundStyle(Theme.inkSecondary)
+                .frame(minWidth: 54)
+            Button { engine.nudgeAlignment(by: 0.05) } label: {
+                Image(systemName: "plus").font(Theme.label(12, weight: .bold))
+            }
+        }
+        .foregroundStyle(Theme.inkSecondary)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(
+            Capsule()
+                .fill(Theme.card)
+                .shadow(color: Theme.ink.opacity(0.12), radius: 10, x: 0, y: 3)
+        )
+        .padding(.trailing, Theme.Metrics.pagePadding)
+    }
+
+    private func handleImport(_ result: Result<[URL], Error>) {
+        guard case let .success(urls) = result, let url = urls.first else { return }
+
+        // Files chosen through the picker live outside the sandbox, so access
+        // has to be claimed for the read and released straight after.
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+
+        engine.useFile(url: url, name: url.deletingPathExtension().lastPathComponent)
+        rebuildSheet()
     }
 
     private var transposeControl: some View {
