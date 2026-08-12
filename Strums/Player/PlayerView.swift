@@ -11,6 +11,11 @@ import UniformTypeIdentifiers
 struct PlayerView: View {
     let song: Song
     var autoPlay = false
+    /// The recording this chart came from, for imported songs. Nil plays the
+    /// synthesised backing instead.
+    var audioURL: URL?
+    /// Where the chart's first beat sits inside that recording.
+    var initialAlignment: TimeInterval = 0
 
     @State private var engine = PlaybackEngine()
     @State private var sheet = LyricSheet(lines: [])
@@ -104,6 +109,13 @@ struct PlayerView: View {
         .onAppear {
             if chart == nil { chart = song }
             engine.load(song: workingChart)
+            if let audioURL {
+                engine.useFile(
+                    url: audioURL,
+                    name: song.title,
+                    alignment: initialAlignment
+                )
+            }
             rebuildSheet()
             if autoPlay { engine.play() }
         }

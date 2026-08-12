@@ -8,11 +8,12 @@ import SwiftUI
 /// bottom edge of the screen instead of stopping at a panel of chrome.
 struct RootView: View {
     enum Tab: String, CaseIterable {
-        case songs, tuner
+        case songs, add, tuner
 
         var icon: String {
             switch self {
             case .songs: "music.note.list"
+            case .add: "plus"
             case .tuner: "tuningfork"
             }
         }
@@ -20,12 +21,16 @@ struct RootView: View {
         var title: String {
             switch self {
             case .songs: "Songs"
+            case .add: "Add"
             case .tuner: "Tuner"
             }
         }
     }
 
     @State private var tab: Tab = .songs
+    @State private var library = SongLibrary()
+    /// Set when an import finishes, so the new song opens straight away.
+    @State private var justAdded: LibraryEntry?
 
     var body: some View {
         if LaunchOptions.opensPlayerDirectly {
@@ -46,7 +51,16 @@ struct RootView: View {
             Group {
                 switch tab {
                 case .songs:
-                    NavigationStack { SongLibraryView() }
+                    NavigationStack {
+                        SongLibraryView(library: library, openEntry: $justAdded)
+                    }
+                case .add:
+                    ImportView(library: library) { entry in
+                        // Land on the song that was just made, rather than
+                        // leaving it to be found in a list.
+                        justAdded = entry
+                        tab = .songs
+                    }
                 case .tuner:
                     TunerView()
                 }
@@ -91,8 +105,11 @@ struct RootView: View {
     }
 }
 
-/// The song list.
+/// The collection.
 struct SongLibraryView: View {
+    let library: SongLibrary
+    @Binding var openEntry: LibraryEntry?
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -106,40 +123,69 @@ struct SongLibraryView: View {
                 }
                 .padding(.top, 8)
 
-                ForEach(DemoContent.library) { song in
+                ForEach(library.sorted) { entry in
                     NavigationLink {
-                        PlayerView(song: song)
+                        player(for: entry)
                     } label: {
-                        songRow(song)
+                        row(entry)
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, Theme.Metrics.pagePadding)
-            .padding(.bottom, 100)
+            .padding(.bottom, 110)
         }
         .paperBackground()
         .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(item: $openEntry) { entry in
+            player(for: entry)
+        }
     }
 
-    private func songRow(_ song: Song) -> some View {
+    private func player(for entry: LibraryEntry) -> some View {
+        PlayerView(
+            song: entry.song,
+            audioURL: library.audioURL(for: entry),
+            initialAlignment: entry.alignment
+        )
+    }
+
+    private func row(_ entry: LibraryEntry) -> some View {
         HStack(spacing: 14) {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Theme.wheat)
+                .fill(entry.audioFileName == nil ? Theme.wheat : Theme.accentSoft)
                 .frame(width: 54, height: 54)
                 .overlay(
-                    Image(systemName: "guitars")
+                    Image(systemName: entry.audioFileName == nil ? "guitars" : "waveform")
                         .font(.system(size: 20))
-                        .foregroundStyle(Theme.inkSecondary)
+                        .foregroundStyle(
+                            entry.audioFileName == nil ? Theme.inkSecondary : Theme.accent
+                        )
                 )
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(song.title)
+                Text(entry.song.title)
                     .font(Theme.label(17, weight: .semibold))
                     .foregroundStyle(Theme.ink)
-                Text("\(song.artist) · \(Int(song.tempo)) BPM · \(song.sections.count) sections")
-                    .font(Theme.label(12, weight: .regular))
-                    .foregroundStyle(Theme.inkTertiary)
+                    .lineLimit(1)
+
+                HStack(spacing: 6) {
+                    Text("\(entry.song.artist) · \(Int(entry.song.tempo)) BPM")
+                        .font(Theme.label(12, weight: .regular))
+                        .foregroundStyle(Theme.inkTertiary)
+
+                    // Generated charts say so. A guess presented as a fact is
+                    // how a wrong chord becomes the user's problem instead of
+                    // something they know to check.
+                    if entry.song.provenance != .authored {
+                        Text(entry.song.provenance == .generated ? "Draft" : "Edited")
+                            .font(Theme.label(10, weight: .bold))
+                            .foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Theme.accentSoft))
+                    }
+                }
             }
 
             Spacer()

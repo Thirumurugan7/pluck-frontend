@@ -97,10 +97,11 @@ final class PlaybackEngine {
 
     /// Switches to a recording the user owns. The chart is unchanged; only what
     /// sounds underneath it changes.
-    func useFile(url: URL, name: String) {
+    func useFile(url: URL, name: String, alignment: TimeInterval = 0) {
         source = .file(url: url, name: name)
         tempoScale = 1.0
         timePitch.rate = 1.0
+        alignmentOffset = alignment
         if let song { reload(song: song, restart: true) }
     }
 
