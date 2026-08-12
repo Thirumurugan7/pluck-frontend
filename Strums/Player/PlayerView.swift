@@ -13,6 +13,7 @@ struct PlayerView: View {
 
     @State private var engine = PlaybackEngine()
     @State private var sheet = LyricSheet(lines: [])
+    @State private var sections = SectionMap(spans: [])
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -32,6 +33,10 @@ struct PlayerView: View {
                                 currentTime: now
                             )
                             .frame(height: 150)
+
+                            Divider().overlay(Theme.hairline)
+
+                            patternStrip(timeline: timeline, now: now)
 
                             Divider().overlay(Theme.hairline)
 
@@ -65,6 +70,22 @@ struct PlayerView: View {
     private func rebuildSheet() {
         guard let timeline = engine.timeline else { return }
         sheet = LyricSheet.build(from: timeline)
+        sections = SectionMap.build(song: song, timeline: timeline)
+    }
+
+    /// The pattern in force, with the beat position that drives its highlight.
+    @ViewBuilder
+    private func patternStrip(timeline: Timeline, now: TimeInterval) -> some View {
+        let span = sections.span(at: now)
+        let pattern = span?.section.strummingPatternID.flatMap(StrummingPattern.builtIn(id:))
+        let beatsIn = span.map { (now - $0.startTime) / timeline.secondsPerBeat } ?? 0
+
+        StrummingPatternView(
+            pattern: pattern,
+            sectionName: span?.section.name ?? song.title,
+            beatsIntoSection: beatsIn,
+            isPlaying: engine.isPlaying
+        )
     }
 
     // MARK: - Header
@@ -123,17 +144,31 @@ struct PlayerView: View {
                 }
             }
         } label: {
-            Text(engine.capo == 0 ? "No capo" : "Capo \(engine.capo)")
-                .font(Theme.label(13, weight: .semibold))
-                .foregroundStyle(Theme.inkSecondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(
-                    Capsule()
-                        .strokeBorder(Theme.hairline, lineWidth: 1)
-                        .background(Capsule().fill(Theme.card))
-                )
+            VStack(spacing: 0) {
+                Text(engine.capo == 0 ? "No capo" : "Capo \(engine.capo)")
+                    .font(Theme.label(13, weight: .semibold))
+                    .foregroundStyle(engine.capo == 0 ? Theme.inkSecondary : Theme.accent)
+                // Says what the capo actually did. Without this the control
+                // changes the diagrams and gives no reason why.
+                if engine.capo > 0, let shape = firstShapeName {
+                    Text("shapes in \(shape)")
+                        .font(Theme.label(10, weight: .regular))
+                        .foregroundStyle(Theme.inkTertiary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(
+                Capsule()
+                    .strokeBorder(engine.capo > 0 ? Theme.accent.opacity(0.35) : Theme.hairline, lineWidth: 1)
+                    .background(Capsule().fill(Theme.card))
+            )
         }
+    }
+
+    /// Key the player frets in, which differs from the sounding key under a capo.
+    private var firstShapeName: String? {
+        engine.timeline?.chordChanges.first?.shape.name(preferFlats: true)
     }
 
     private var emptySheetNotice: some View {
