@@ -10,6 +10,8 @@ struct SheetWord: Identifiable, Hashable {
     let time: TimeInterval
     /// Shown as a badge above this word.
     let chord: Chord?
+    /// Where that chord lives in the chart, so tapping the badge can edit it.
+    let address: ChordAddress?
 }
 
 /// One printed line.
@@ -47,7 +49,7 @@ struct LyricSheet {
     /// Chord badges are attached to the first word at or after the change, so a
     /// chord that falls mid-phrase sits over the syllable it actually changes
     /// on rather than at the start of the line.
-    static func build(from timeline: Timeline) -> LyricSheet {
+    static func build(from timeline: Timeline, song: Song) -> LyricSheet {
         var pendingWords: [(text: String, time: TimeInterval, endsLine: Bool)] = []
         for timed in timeline.events {
             guard case let .lyric(text, endsLine) = timed.event else { continue }
@@ -55,9 +57,15 @@ struct LyricSheet {
         }
         guard !pendingWords.isEmpty else { return LyricSheet(lines: []) }
 
-        // Map each chord change onto the word it lands on.
+        // Chord changes come out of the compiler in the same order the chart
+        // holds them, so pairing them with the chart's addresses gives each
+        // badge a way back to the chord it came from.
+        let addresses = song.chordAddresses
+        let changes = timeline.chordChanges
+
         var chordForWordIndex: [Int: Chord] = [:]
-        for change in timeline.chordChanges {
+        var addressForWordIndex: [Int: ChordAddress] = [:]
+        for (offset, change) in changes.enumerated() {
             // A change slightly ahead of a word still belongs to that word;
             // without the tolerance, rounding puts badges one word late.
             let tolerance = 0.02
@@ -66,6 +74,9 @@ struct LyricSheet {
                 // more specific one already attached.
                 if chordForWordIndex[wordIndex] == nil {
                     chordForWordIndex[wordIndex] = change.shape
+                    if offset < addresses.count {
+                        addressForWordIndex[wordIndex] = addresses[offset]
+                    }
                 }
             }
         }
@@ -80,7 +91,8 @@ struct LyricSheet {
                     id: index,
                     text: word.text,
                     time: word.time,
-                    chord: chordForWordIndex[index]
+                    chord: chordForWordIndex[index],
+                    address: addressForWordIndex[index]
                 )
             )
             if word.endsLine {

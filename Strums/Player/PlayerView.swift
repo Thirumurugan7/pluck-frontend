@@ -16,7 +16,15 @@ struct PlayerView: View {
     @State private var sheet = LyricSheet(lines: [])
     @State private var sections = SectionMap(spans: [])
     @State private var isChoosingAudio = false
+    /// The chart as edited. The song passed in stays untouched, so reverting
+    /// costs nothing and never has to reload from storage.
+    @State private var chart: Song?
+    @State private var isEditing = false
+    @State private var editingAddress: ChordAddress?
     @Environment(\.dismiss) private var dismiss
+
+    private var workingChart: Song { chart ?? song }
+    private var hasEdits: Bool { chart != nil && chart != song }
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
@@ -45,7 +53,11 @@ struct PlayerView: View {
                             if sheet.isEmpty {
                                 emptySheetNotice
                             } else {
-                                LyricSheetView(sheet: sheet, currentTime: now)
+                                LyricSheetView(
+                                    sheet: sheet,
+                                    currentTime: now,
+                                    onEditChord: isEditing ? { editingAddress = $0 } : nil
+                                )
                             }
                         }
                     }
@@ -72,8 +84,26 @@ struct PlayerView: View {
         }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(item: $editingAddress) { address in
+            if let chord = workingChart.chord(at: address) {
+                ChordEditSheet(
+                    current: chord,
+                    inChart: workingChart.distinctChords,
+                    onChange: { replacement, scope in
+                        apply {
+                            scope == .everywhere
+                                ? $0.replacingAllOccurrences(of: chord, with: replacement)
+                                : $0.replacingChord(at: address, with: replacement)
+                        }
+                    },
+                    onDelete: { apply { $0.removingChord(at: address) } },
+                    onInsert: { chosen in apply { $0.insertingChord(chosen, after: address) } }
+                )
+            }
+        }
         .onAppear {
-            engine.load(song: song)
+            if chart == nil { chart = song }
+            engine.load(song: workingChart)
             rebuildSheet()
             if autoPlay { engine.play() }
         }
@@ -83,8 +113,25 @@ struct PlayerView: View {
 
     private func rebuildSheet() {
         guard let timeline = engine.timeline else { return }
-        sheet = LyricSheet.build(from: timeline)
-        sections = SectionMap.build(song: song, timeline: timeline)
+        sheet = LyricSheet.build(from: timeline, song: workingChart)
+        sections = SectionMap.build(song: workingChart, timeline: timeline)
+    }
+
+    /// Applies an edit and reloads, so what is heard always matches what is
+    /// shown. Playback stops first: re-rendering underneath a running playhead
+    /// would leave the audio a bar behind the sheet.
+    private func apply(_ edit: (Song) -> Song) {
+        engine.pause()
+        chart = edit(workingChart)
+        engine.load(song: workingChart)
+        rebuildSheet()
+    }
+
+    private func revertEdits() {
+        engine.pause()
+        chart = song
+        engine.load(song: song)
+        rebuildSheet()
     }
 
     /// The pattern in force, with the beat position that drives its highlight.
@@ -124,12 +171,39 @@ struct PlayerView: View {
 
             Spacer()
 
+            editToggle
             sourceControl
             transposeControl
             capoPill
         }
         .padding(.horizontal, Theme.Metrics.pagePadding)
         .padding(.bottom, 12)
+    }
+
+    /// Turns the sheet into something you can correct.
+    private var editToggle: some View {
+        HStack(spacing: 2) {
+            // Revert appears only once there is something to revert, so the
+            // control is never a dead button.
+            if isEditing, hasEdits {
+                Button { revertEdits() } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(Theme.label(15, weight: .semibold))
+                        .foregroundStyle(Theme.inkSecondary)
+                        .padding(8)
+                }
+            }
+
+            Button {
+                isEditing.toggle()
+                if isEditing { engine.pause() }
+            } label: {
+                Image(systemName: isEditing ? "checkmark.circle.fill" : "pencil")
+                    .font(Theme.label(16, weight: .semibold))
+                    .foregroundStyle(isEditing ? Theme.accent : Theme.inkSecondary)
+                    .padding(8)
+            }
+        }
     }
 
     /// Chooses what sounds under the chart.

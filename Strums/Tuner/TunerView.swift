@@ -12,7 +12,10 @@ struct TunerView: View {
         VStack(spacing: 0) {
             header
 
-            Spacer(minLength: 0)
+            // Capped rather than a free spacer: sharing the slack evenly with
+            // the one below pushed the note into the middle of the screen and
+            // left the top third empty.
+            Spacer(minLength: 0).frame(maxHeight: 54)
 
             noteDisplay
                 .frame(maxWidth: .infinity)

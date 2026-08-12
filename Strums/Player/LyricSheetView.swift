@@ -1,4 +1,5 @@
 import ChordKit
+import SongKit
 import SwiftUI
 
 /// The scrolling chord sheet: lyrics with chord badges above the words the
@@ -10,6 +11,10 @@ import SwiftUI
 struct LyricSheetView: View {
     let sheet: LyricSheet
     let currentTime: TimeInterval
+    /// Set while editing. Badges become tappable and gain a handle.
+    var onEditChord: ((ChordAddress) -> Void)?
+
+    private var isEditing: Bool { onEditChord != nil }
 
     private var activeIndex: Int? {
         sheet.activeLineIndex(at: currentTime)
@@ -66,20 +71,46 @@ struct LyricSheetView: View {
             // in the middle of the line.
             .overlay(alignment: .topLeading) {
                 if let chord = word.chord {
-                    Text(chord.name())
-                        .font(Theme.chord(13))
-                        .foregroundStyle(state == .active ? Theme.accent : Theme.inkTertiary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(
-                            Capsule().fill(
-                                state == .active ? Theme.accentSoft : Theme.hairline.opacity(0.45)
-                            )
-                        )
-                        .fixedSize()
+                    badge(chord, for: word, state: state)
                 }
             }
             .animation(.easeOut(duration: 0.25), value: state)
+    }
+
+    @ViewBuilder
+    private func badge(_ chord: Chord, for word: SheetWord, state: LineState) -> some View {
+        let label = Text(chord.name())
+            .font(Theme.chord(13))
+            .foregroundStyle(
+                isEditing
+                    ? Theme.accent
+                    : (state == .active ? Theme.accent : Theme.inkTertiary)
+            )
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(
+                Capsule().fill(
+                    state == .active || isEditing
+                        ? Theme.accentSoft
+                        : Theme.hairline.opacity(0.45)
+                )
+            )
+            // A dashed outline while editing, so it reads as something you can
+            // act on rather than a label that happens to be tinted.
+            .overlay(
+                Capsule().strokeBorder(
+                    isEditing ? Theme.accent.opacity(0.55) : .clear,
+                    style: StrokeStyle(lineWidth: 1, dash: [3, 2])
+                )
+            )
+            .fixedSize()
+
+        if let onEditChord, let address = word.address {
+            Button { onEditChord(address) } label: { label }
+                .buttonStyle(.plain)
+        } else {
+            label
+        }
     }
 
     private enum LineState {

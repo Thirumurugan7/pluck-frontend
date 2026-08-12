@@ -211,6 +211,38 @@ struct ChartEditingTests {
         #expect(fixture().distinctChords.map { $0.name() } == ["C", "G", "Am", "F"])
     }
 
+    @Test("Addresses line up with the compiled chord changes")
+    func addressesMatchTimeline() {
+        // This pairing is what lets the editor get from a badge on screen back
+        // to the chord in the chart. If the compiler ever emitted changes in a
+        // different order, the editor would quietly edit the wrong chord.
+        let song = fixture()
+        let addresses = song.chordAddresses
+        let changes = TimelineCompiler.compile(song).chordChanges
+
+        #expect(addresses.count == changes.count)
+        for (address, change) in zip(addresses, changes) {
+            #expect(
+                song.chord(at: address) == change.sounding,
+                "address \(address) holds \(String(describing: song.chord(at: address))) but the timeline reported \(change.sounding.name())"
+            )
+        }
+    }
+
+    @Test("Addressing survives edits that change the shape of a bar")
+    func addressesSurviveEdits() {
+        var song = fixture()
+        song = song.insertingChord(chord("E"), after: ChordAddress(section: 0, bar: 0, slot: 0))
+        song = song.removingChord(at: ChordAddress(section: 1, bar: 0, slot: 0))
+
+        let addresses = song.chordAddresses
+        let changes = TimelineCompiler.compile(song).chordChanges
+        #expect(addresses.count == changes.count)
+        for (address, change) in zip(addresses, changes) {
+            #expect(song.chord(at: address) == change.sounding)
+        }
+    }
+
     @Test("A sequence of edits keeps every bar exactly full")
     func editsCompose() {
         var song = fixture()

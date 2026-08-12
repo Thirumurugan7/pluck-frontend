@@ -2,7 +2,7 @@ import ChordKit
 import Foundation
 
 /// Points at one chord in a chart.
-public struct ChordAddress: Hashable, Sendable, Codable {
+public struct ChordAddress: Hashable, Sendable, Codable, Identifiable {
     public let section: Int
     public let bar: Int
     public let slot: Int
@@ -12,6 +12,10 @@ public struct ChordAddress: Hashable, Sendable, Codable {
         self.bar = bar
         self.slot = slot
     }
+
+    /// Identity is the position itself, so presenting an editor keyed on an
+    /// address swaps content when the selection moves.
+    public var id: String { "\(section).\(bar).\(slot)" }
 }
 
 extension Bar {
@@ -192,6 +196,27 @@ extension Song {
             )
             return Bar(chords: slots)
         }
+    }
+
+    /// Every chord's address, in reading order: section by section, bar by
+    /// bar, slot by slot.
+    ///
+    /// The compiler emits chord changes in this same order, so zipping the two
+    /// gives the editor a way back from something on screen to the chord in the
+    /// chart that produced it — without the timeline having to carry editing
+    /// concerns it otherwise knows nothing about.
+    public var chordAddresses: [ChordAddress] {
+        var result: [ChordAddress] = []
+        for (sectionIndex, section) in sections.enumerated() {
+            for (barIndex, bar) in section.bars.enumerated() {
+                for slotIndex in bar.chords.indices {
+                    result.append(
+                        ChordAddress(section: sectionIndex, bar: barIndex, slot: slotIndex)
+                    )
+                }
+            }
+        }
+        return result
     }
 
     /// Every distinct chord in the chart, in first-appearance order. Drives the
