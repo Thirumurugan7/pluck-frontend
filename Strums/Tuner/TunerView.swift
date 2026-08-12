@@ -18,9 +18,8 @@ struct TunerView: View {
                 .frame(maxWidth: .infinity)
 
             centsDial
-                .frame(height: 96)
                 .padding(.horizontal, Theme.Metrics.pagePadding)
-                .padding(.top, 4)
+                .padding(.top, 10)
 
             Spacer(minLength: 0)
 
@@ -93,10 +92,38 @@ struct TunerView: View {
     // MARK: - Dial
 
     private var centsDial: some View {
+        // The readout is a text view rather than something drawn into the
+        // canvas: drawn inside, it sat below the canvas's own height and the
+        // bottom half was clipped away.
+        VStack(spacing: 12) {
+            dialCanvas
+                .frame(height: 74)
+
+            Text(readoutLabel)
+                .font(Theme.label(14, weight: .semibold))
+                .foregroundStyle(engine.reading == nil
+                    ? Theme.inkFaint
+                    : (isInTune ? Theme.accent : Theme.inkSecondary))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(.easeOut(duration: 0.15), value: readoutLabel)
+        }
+    }
+
+    private var readoutLabel: String {
+        guard let offset else { return "—" }
+        if isInTune { return "In tune" }
+        let clamped = max(-50, min(50, offset))
+        return clamped < 0
+            ? String(format: "%.0f cents flat", -clamped)
+            : String(format: "%.0f cents sharp", clamped)
+    }
+
+    private var dialCanvas: some View {
         Canvas { context, size in
             let midX = size.width / 2
-            let baseY = size.height * 0.62
-            let span = size.width * 0.44
+            let baseY = size.height - 20
+            let span = size.width * 0.42
             // Beyond this the reading is a different note, not a tuning error.
             let range = 50.0
 
@@ -143,17 +170,9 @@ struct TunerView: View {
             )
 
             let dot = Path(
-                ellipseIn: CGRect(x: x - 6, y: baseY + 8, width: 12, height: 12)
+                ellipseIn: CGRect(x: x - 6, y: baseY + 6, width: 12, height: 12)
             )
             context.fill(dot, with: .color(isInTune ? Theme.accent : Theme.ink))
-
-            let label = isInTune ? "In tune" : String(format: "%+.0f cents", clamped)
-            context.draw(
-                Text(label)
-                    .font(Theme.label(13, weight: .semibold))
-                    .foregroundColor(isInTune ? Theme.accent : Theme.inkSecondary),
-                at: CGPoint(x: midX, y: baseY + 34)
-            )
         }
         .animation(.easeOut(duration: 0.12), value: offset)
     }
